@@ -76,6 +76,8 @@ def deployment_reception_masks(
         "lon": grid["cell_ids"].attrs.get("lon", 0),
     }
     if method == "recompute":
+        # the cell ids are recomputed on the sphere
+        ellipsoid = "sphere"
         phi, theta = geographic_to_astronomic(
             lon=grid["longitude"], lat=grid["latitude"], rot=rot
         )
@@ -90,6 +92,7 @@ def deployment_reception_masks(
         positions = astronomic_to_cartesian(theta=theta, phi=phi, dim="deployment_id")
     elif method == "keep":
         cell_ids = grid["cell_ids"]
+        ellipsoid = _grid_ellipsoid(grid)
 
         positions = geographic_to_cartesian(
             lon=stations["deploy_longitude"],
@@ -104,6 +107,7 @@ def deployment_reception_masks(
             positions,
             buffer_size=buffer_size.m_as("m"),
             nside=2**cell_ids.dggs.grid_info.level,
+            ellipsoid=ellipsoid,
             factor=2**16,
             intersect=True,
         )
@@ -113,17 +117,49 @@ def deployment_reception_masks(
     return masks.drop_vars(["cell_ids"])
 
 
+def _grid_ellipsoid(grid):
+    """The ellipsoid recorded in the DGGS grid info (or attrs) of ``grid``."""
+    try:
+        ellipsoid = grid.dggs.grid_info.ellipsoid
+    except Exception:
+        ellipsoid = grid["cell_ids"].attrs.get("ellipsoid")
+    return "sphere" if ellipsoid is None else ellipsoid
+
+
 def buffer_points_cells(
     cell_ids,
     positions,
     *,
     buffer_size,
     nside,
-    sphere_radius=6371e3,
+    ellipsoid="sphere",
+    sphere_radius=None,
     factor=4,
     intersect=False,
 ):
-    """ """
+    """Select the cells within a circular buffer around the given positions.
+
+    Parameters
+    ----------
+    cell_ids : xarray.DataArray
+        The cell ids within the given grid.
+    positions : xarray.DataArray
+        The positions of the points in cartesian coordinates.
+    buffer_size : float
+        The radius of the buffer, in meters.
+    nside : int
+        The resolution of the healpix grid.
+    ellipsoid : str or ellipsoid-like, default: "sphere"
+        The ellipsoid the grid was built on. It sets both the ellipsoid used for
+        the cone search and, unless ``sphere_radius`` is given, the radius used
+        to convert ``buffer_size`` to an angle (sphere radius or semi-major axis,
+        see :py:func:`pangeo_fish.utils.ellipsoid_radius`).
+    sphere_radius : float, optional
+        Radius (in meters) used to convert ``buffer_size`` to an angle. Overrides
+        the radius implied by ``ellipsoid``.
+    """
+    if sphere_radius is None:
+        sphere_radius = utils.ellipsoid_radius(ellipsoid)
 
     def _buffer_masks(cell_ids, vector, nside, radius, factor=4, intersect=False):
         ## replacement
@@ -134,7 +170,7 @@ def buffer_points_cells(
         )
         vector_ang = [vector_ang[0][0], vector_ang[1][0]]
         selected_cells, _, _ = hpg.nested.cone_coverage(
-            vector_ang, radius_deg, depth, delta_depth=0, ellipsoid="sphere", flat=True
+            vector_ang, radius_deg, depth, delta_depth=0, ellipsoid=ellipsoid, flat=True
         )
         return np.isin(cell_ids, selected_cells, assume_unique=True)
 

@@ -57,7 +57,7 @@ from pangeo_fish.io import (
 )
 from pangeo_fish.pdf import combine_emission_pdf, normal
 from pangeo_fish.tags import adapt_model_time, reshape_by_bins, to_time_slice
-from pangeo_fish.utils import haversine_distance, temporal_resolution
+from pangeo_fish.utils import ellipsoid_radius, haversine_distance, temporal_resolution
 from pangeo_fish.visualization import filter_by_states, plot_map, render_frame
 
 __all__ = [
@@ -1579,20 +1579,7 @@ def earth_radius_from_ellipsoid(ellipsoid=None) -> pint.Quantity:
         can span on the ellipsoid, so the result is a conservative bound for
         converting displacements into angular sigma.
     """
-    if ellipsoid is None:
-        ellipsoid = "sphere"
-    if isinstance(ellipsoid, str):
-        params = hg.ellipsoid.resolve(ellipsoid)
-    elif hasattr(ellipsoid, "to_dict"):
-        params = ellipsoid.to_dict()
-    else:
-        params = dict(ellipsoid)
-
-    radius_m = params.get("radius", params.get("semimajor_axis"))
-    if radius_m is None:
-        raise ValueError(f"cannot determine the Earth radius from {ellipsoid!r}")
-
-    return ureg.Quantity(float(radius_m), "m").to("km")
+    return ureg.Quantity(ellipsoid_radius(ellipsoid), "m").to("km")
 
 
 def _earth_radius_from_grid(ds: xr.Dataset) -> pint.Quantity:

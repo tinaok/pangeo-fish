@@ -13,6 +13,8 @@ import numpy as np
 import sparse
 import xarray as xr
 
+from pangeo_fish.utils import ellipsoid_radius
+
 
 def geographic_to_astronomic(lat, lon, rot):
     """transform geographic coordinates to astronomic coordinates
@@ -70,10 +72,12 @@ def astronomic_to_cartesian(theta, phi, dim="receiver_id"):
         input_core_dims=[[dim], [dim]],
         output_core_dims=[[dim], [dim], [dim]],
     )
-    earth_radius = 6371e3
+    # normalize by the radius of the sphere the coordinates were computed on, so
+    # that the result is exactly a unit vector
+    sphere_radius = ellipsoid_radius("sphere")
     cartesian = (
         xr.concat([x, y, z], dim="cartesian").assign_coords(cartesian=["x", "y", "z"])
-        / earth_radius
+        / sphere_radius
     )
     return cartesian.assign_coords(cartesian=["x", "y", "z"])
 
@@ -438,7 +442,8 @@ def buffer_points(
     *,
     buffer_size,
     nside,
-    sphere_radius=6371e3,
+    ellipsoid="sphere",
+    sphere_radius=None,
     factor=4,
     intersect=False,
 ):
@@ -454,9 +459,13 @@ def buffer_points(
         The size of the circular buffer.
     nside : int
         The resolution of the healpix grid.
-    sphere_radius : float, default: 6371000
-        The radius of the underlying sphere, used to convert `radius` to radians. By
-        default, this is the standard earth's radius in meters.
+    ellipsoid : str or ellipsoid-like, default: "sphere"
+        The ellipsoid the grid was built on, used for the cone search and, unless
+        `sphere_radius` is given, for the radius that converts `buffer_size` to an
+        angle (see :py:func:`pangeo_fish.utils.ellipsoid_radius`).
+    sphere_radius : float, optional
+        The radius (in meters) used to convert `buffer_size` to radians. Overrides the
+        radius implied by `ellipsoid`.
     factor : int, default: 4
         The increased resolution for the buffer search.
     intersect : bool, default: False
@@ -481,6 +490,9 @@ def buffer_points(
     #     )
     #     return np.isin(cell_ids, selected_cells, assume_unique=True)
 
+    if sphere_radius is None:
+        sphere_radius = ellipsoid_radius(ellipsoid)
+
     def _buffer_masks(cell_ids, vector, nside, radius, factor=4, intersect=False):
         ## replacement
         radius_deg = np.degrees(radius)
@@ -490,7 +502,7 @@ def buffer_points(
         )
         vector_ang = [vector_ang[0][0], vector_ang[1][0]]
         selected_cells, _, _ = hpg.nested.cone_coverage(
-            vector_ang, radius_deg, depth, delta_depth=0, ellipsoid="sphere", flat=True
+            vector_ang, radius_deg, depth, delta_depth=0, ellipsoid=ellipsoid, flat=True
         )
         return np.isin(cell_ids, selected_cells, assume_unique=True)
 
